@@ -44,6 +44,10 @@
     <section class="tab" id="tab-admin">
       <div class="stats" id="stats"></div>
       <div class="row"><a class="btn ghost sm" id="openSite" href="./" target="_blank" rel="noopener" style="flex:0 0 auto">お客さん用ページを開く</a><button class="btn ghost sm" id="reload" type="button" style="flex:0 0 auto">最新にする</button></div>
+      <details class="owner-only" id="viewsBox">
+        <summary>お客さん用ページの見られ方</summary>
+        <div id="views" style="display:flex;flex-direction:column;gap:10px;margin-top:10px"><p class="loading">読み込み中…</p></div>
+      </details>
       <button class="btn" id="holdOpen" type="button">時間を押さえる（口約束など）</button>
       <form class="sheet" id="hold" hidden>
         <div><h3>時間を押さえる</h3><p class="sub" style="margin:4px 0 0">トレーニング中に口約束で決まった時間などを押さえます。押さえた時間は、お客さんの予約画面で「満席」になります。</p></div>
@@ -206,6 +210,7 @@ async function enter() {
   document.body.classList.toggle("is-staff", role === "staff");
   $("tabSettingsBtn").textContent = role === "staff" ? "自分のシフト" : "設定";
   $("saveSettings").textContent = role === "staff" ? "シフトを保存" : "設定を保存";
+  try { localStorage.setItem("airbody_staff", "1"); } catch (e) {} // この端末でお客さん用ページを開いてもアクセス数に数えない
   banner(""); $("login").hidden = true; $("app").hidden = false; $("who").textContent = user.email + (role === "staff" ? "（トレーナー）" : "（オーナー）");
   await loadAll();
 }
@@ -240,6 +245,23 @@ async function loadAll() {
   $("studioName").textContent = settings.name;
   if (role === "owner") { const st = await sb.from("staff").select("*").order("created_at"); staffList = st.data || []; }
   renderAdmin(); renderCust(); if (!$("hold").hidden) renderHold(); if (!$("tab-karte").hidden) renderKarte();
+  if (role === "owner") renderViews();
+}
+
+/* ---------- お客さん用ページの見られ方（オーナーのみ） ---------- */
+async function renderViews() {
+  const { data, error } = await sb.rpc("view_stats", { p_days: 30 });
+  if (error) { $("views").innerHTML = `<p class="sub" style="margin:0">読み込めませんでした。</p>`; return; }
+  const sum = (n, k) => data.slice(0, n).reduce((a, r) => a + r[k], 0);
+  const tile = (n, label) => `<div class="stat"><b>${sum(n, "visitors")}</b><span>${label}</span></div>`;
+  const rate = (a, b) => (b ? Math.round((a / b) * 100) + "%" : "—");
+  const v7 = sum(7, "visitors"), a7 = sum(7, "avail"), b7 = sum(7, "booked");
+  $("views").innerHTML =
+    `<div class="stats">${tile(1, "今日見た人")}${tile(7, "7日間")}${tile(30, "30日間")}</div>` +
+    `<p class="sub" style="margin:0">7日間：見た人 ${v7} → 空き状況を見た人 ${a7}（${rate(a7, v7)}）→ 予約した人 ${b7}（${rate(b7, v7)}）</p>` +
+    `<table class="fees"><tr><th style="text-align:left">日付</th><th>見た人</th><th>空き状況</th><th>予約</th></tr>` +
+    data.slice(0, 14).map((r) => `<tr><td>${fmtDate(r.day)}</td><td style="text-align:center">${r.visitors}</td><td style="text-align:center">${r.avail}</td><td style="text-align:center">${r.booked}</td></tr>`).join("") +
+    `</table><p class="sub" style="margin:0">同じ人（同じ端末）は1日1回として数えます。管理画面にログインしたことのある端末は数えません。記録は2026年12月1日から。</p>`;
 }
 $("reload").addEventListener("click", async () => { await loadAll(); toast("最新の状態にしました"); });
 

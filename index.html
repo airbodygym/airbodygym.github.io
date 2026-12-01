@@ -152,13 +152,26 @@ let sel = { trainer: "any", date: null, time: null, pay: null, plan: null, menu:
 })();
 function setToken(t) { token = t; try { localStorage.setItem(TOKEN_KEY, t); } catch (e) {} }
 
+/* ---------- アクセス記録（端末ごとのランダムIDで1日1回。管理画面を開いたことのある端末は数えない） ---------- */
+const track = (function () {
+  let vid = null, staff = false;
+  try {
+    staff = localStorage.getItem("airbody_staff") === "1";
+    vid = localStorage.getItem("airbody_vid");
+    if (!vid) { vid = crypto.randomUUID(); localStorage.setItem("airbody_vid", vid); }
+  } catch (e) {}
+  const sent = new Set();
+  return (kind) => { if (staff || !vid || sent.has(kind)) return; sent.add(kind); sb.rpc("log_view", { p_visitor: vid, p_kind: kind }).then(() => {}, () => {}); };
+})();
+track("visit");
+
 /* ---------- タブ ---------- */
 $("tabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (b) showTab(b.dataset.tab); });
 function showTab(name) {
   document.querySelectorAll("#tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === name));
   ["home", "book", "mine", "plans"].forEach((n) => ($("tab-" + n).hidden = n !== name));
   $("done").hidden = true;
-  if (name === "book") renderBook();
+  if (name === "book") { renderBook(); track("avail"); }
   window.scrollTo({ top: name === "home" ? 0 : Math.max(0, $("tabs").getBoundingClientRect().top + window.scrollY - 12), behavior: "smooth" });
 }
 
@@ -358,7 +371,7 @@ $("form").addEventListener("submit", async (e) => {
       p_pay: pay.startsWith("pass:") ? "pass" : pay, p_pass: pay.startsWith("pass:") ? pay.slice(5) : null, p_note: note,
     });
     if (error) throw error;
-    setToken(data.token);
+    setToken(data.token); track("booked");
     $("f-note").value = ""; sel.time = null;
     await Promise.all([loadBusy(), loadMe()]);
     const b = me && me.bookings.find((x) => x.id === data.booking_id);
