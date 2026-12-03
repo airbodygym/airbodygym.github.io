@@ -581,13 +581,14 @@ function passCounts(p) {
 function passRowHtml(p) {
   const k = passCounts(p), expired = today() > p.expires_on;
   const head = `<span>${esc(p.label)}${expired ? ' <span class="pill warn">期限切れ</span>' : ""}</span>`;
-  if (editPass !== p.id) return `<div class="mini">${head}<span class="hd-r"><span><b style="font-family:var(--mono)">${k.left}</b>/${k.total}回 ・ 期限 ${fmtShort(p.expires_on)}</span>${role === "owner" ? `<button type="button" class="btn sm ghost" data-pedit="${p.id}">直す</button>` : ""}</span></div>`;
+  if (editPass !== p.id) return `<div class="mini">${head}<span class="hd-r"><span><b style="font-family:var(--mono)">${k.left}</b>/${k.total}回 ・ 期限 ${fmtShort(p.expires_on)}${role === "owner" ? ` ・ 売った人 ${sellerName(p) ? esc(sellerName(p)) : '<span class="pill warn">未設定</span>'}` : ""}</span>${role === "owner" ? `<button type="button" class="btn sm ghost" data-pedit="${p.id}">直す</button>` : ""}</span></div>`;
   return `<div class="passedit">
     <div class="hd"><b>${esc(p.label)}を直す</b><span class="sm">全${k.total}回</span></div>
     <div class="row">
       <div class="field"><label for="pe-used-${p.id}">使った回数</label><input type="number" id="pe-used-${p.id}" min="${k.settled}" max="${k.total - k.held}" value="${k.used}" inputmode="numeric" data-pused="${p.id}"></div>
       <div class="field"><label for="pe-exp-${p.id}">有効期限</label><input type="date" id="pe-exp-${p.id}" min="${p.starts_on}" value="${p.expires_on}"></div>
     </div>
+    <div class="field"><label for="pe-seller-${p.id}">売った人（歩合の計算に使います）</label><select id="pe-seller-${p.id}">${sellerOptions(p.seller_id)}</select></div>
     <p class="sub" id="pe-calc-${p.id}" style="margin:0">${passCalcText(k, k.used)}</p>
     <p class="sub" style="margin:0">受講済み・当日キャンセルとしてこの画面で記録した${k.settled}回より少なくはできません。予約中の${k.held}回は予約から自動で数えます。</p>
     <div class="row"><button type="button" class="btn sm ghost" data-pcancel="${p.id}">やめる</button><button type="button" class="btn sm" data-psave="${p.id}">保存</button></div>
@@ -601,6 +602,8 @@ function passDelHtml(p, k) {
   return `<div class="note warn" style="margin:0">本当に${esc(p.label)}を削除しますか？ 元に戻せません。${k.settled ? `受講済みの${k.settled}回は履歴として残ります。` : ""}</div>
     <div class="row"><button type="button" class="btn sm ghost" data-pdelstop="${p.id}">やめる</button><button type="button" class="btn sm danger" data-pdelgo="${p.id}">削除する</button></div>`;
 }
+function sellerName(p) { const t = trainers.find((x) => x.id === p.seller_id); return t ? t.name : ""; }
+function sellerOptions(sel) { return `<option value="">未設定</option>` + trainers.map((t) => `<option value="${esc(t.id)}" ${t.id === sel ? "selected" : ""}>${esc(t.name)}${t.active ? "" : "（停止中）"}</option>`).join(""); }
 function passCalcText(k, used) { const left = k.total - used - k.held; return `使った${used}回・予約中${k.held}回 → <b>残り${left}回</b>`; }
 let editCust = null; const delStep = new Map();
 function editCustHtml(c, visits) {
@@ -626,6 +629,7 @@ function addPlanHtml(c) {
   const total = pl.sessions + pl.bonus;
   return `<div class="addplan">
     <div class="mini" style="border-top:1px dashed var(--line)"><label for="add-${c.id}" class="sm">プランを追加（店頭で支払い済み）</label><span class="row" style="flex:1 1 220px"><select id="add-${c.id}" data-addplan="${c.id}">${act.map((p) => `<option value="${esc(p.id)}" ${p.id === pl.id ? "selected" : ""}>${esc(p.label)} ${yen(p.price)}</option>`).join("")}</select><button class="btn sm ghost" data-add="${c.id}" style="flex:0 0 auto">追加</button></span></div>
+    <div class="mini"><label for="seller-${c.id}" class="sm">売った人</label><select id="seller-${c.id}" data-addseller="${c.id}" style="flex:0 1 200px">${sellerOptions(st.seller || "")}</select></div>
     <label class="carry"><input type="checkbox" id="carry-${c.id}" data-carry="${c.id}" ${st.carry ? "checked" : ""}>使いかけのチケット（紙などで使っていた分）として登録する</label>
     ${st.carry ? `<div class="row">
       <div class="field"><label for="left-${c.id}">残り回数（全${total}回中）</label><input type="number" id="left-${c.id}" min="1" max="${total}" inputmode="numeric" value="${st.left || ""}" placeholder="例：3"></div>
@@ -634,8 +638,9 @@ function addPlanHtml(c) {
   </div>`;
 }
 $("custList").addEventListener("change", (e) => {
-  const t = e.target, cid = t.dataset.carry || t.dataset.addplan; if (!cid) return;
+  const t = e.target, cid = t.dataset.carry || t.dataset.addplan || t.dataset.addseller; if (!cid) return;
   const st = addOpen.get(cid) || {};
+  if (t.dataset.addseller) { st.seller = t.value; addOpen.set(cid, st); return; }
   if (t.dataset.carry) st.carry = t.checked;
   if (t.dataset.addplan) { st.plan = t.value; st.exp = null; }
   const l = $("left-" + cid), x = $("exp-" + cid); if (l) st.left = l.value; if (x && !t.dataset.addplan) st.exp = x.value;
@@ -678,6 +683,7 @@ $("custList").addEventListener("click", async (e) => { const b = e.target.closes
     if (!(used >= k.settled && used <= k.total - k.held)) { toast(`使った回数は${k.settled}〜${k.total - k.held}回で入れてください`); return; }
     if (!exp) { toast("有効期限を入れてください"); return; }
     b.disabled = true; const { data, error } = await sb.rpc("admin_adjust_pass", { p_pass: id, p_used: used, p_expires: exp });
+    if (!error) { const sv = $("pe-seller-" + id).value || null; if (sv !== (p.seller_id || null)) { const r2 = await sb.from("passes").update({ seller_id: sv }).eq("id", id); if (r2.error) { b.disabled = false; toast("売った人を保存できませんでした。もう一度お試しください。"); return; } } }
     if (error) { b.disabled = false; toast(String(error.message).includes("BAD_USED") ? `使った回数は${k.settled}〜${k.total - k.held}回で入れてください` : String(error.message).includes("BAD_EXPIRES") ? "有効期限はチケットを使い始めた日より後にしてください" : "保存できませんでした。もう一度お試しください。"); return; }
     editPass = null; toast(`${p.label}を直しました（残り${data.left}回）`); await loadAll(); return; }
   if (b.dataset.cedit) { editCust = b.dataset.cedit; delStep.delete(editCust); renderCust(); const el = $("ce-name-" + editCust); if (el) el.focus(); return; }
@@ -703,7 +709,7 @@ $("custList").addEventListener("click", async (e) => { const b = e.target.closes
   if (b.dataset.arej) { b.disabled = true;
     const { error } = await sb.from("applications").update({ status: "withdrawn", decided_at: new Date().toISOString() }).eq("id", b.dataset.arej);
     toast(error ? "保存できませんでした。" : "申し込みを取り下げました"); await loadAll(); return; }
-  if (b.dataset.add) { const cid = b.dataset.add, plan = $("add-" + cid).value, pl = plans.find((p) => p.id === plan), carry = $("carry-" + cid).checked;
+  if (b.dataset.add) { const cid = b.dataset.add, plan = $("add-" + cid).value, pl = plans.find((p) => p.id === plan), carry = $("carry-" + cid).checked, seller = $("seller-" + cid).value || null;
     let res;
     if (carry) {
       const left = parseInt($("left-" + cid).value, 10), exp = $("exp-" + cid).value, total = pl.sessions + pl.bonus;
@@ -717,6 +723,7 @@ $("custList").addEventListener("click", async (e) => { const b = e.target.closes
       res = await sb.rpc("grant_pass", { p_customer: cid, p_plan: plan, p_application: null });
       toast(res.error ? errText(res.error) : pl.label + "を追加しました");
     }
+    if (!res.error && res.data && seller) await sb.from("passes").update({ seller_id: seller }).eq("id", res.data);
     addOpen.delete(cid); await loadAll(); }
 });
 
