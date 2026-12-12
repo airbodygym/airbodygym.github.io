@@ -77,7 +77,11 @@
       <div class="lines" id="lines"></div>
       <div class="total"><span>お支払い金額（税込）</span><b id="total">0円</b></div>
       <div class="field"><label for="f-name">お名前</label><input id="f-name" required autocomplete="name" placeholder="山田 花子"></div>
-      <div class="field"><label for="f-phone">電話番号またはメール</label><input id="f-phone" required autocomplete="tel" placeholder="090-1234-5678"><small>ジムからの連絡にだけ使います</small></div>
+      <div class="row">
+        <div class="field"><label for="f-phone">電話番号</label><input id="f-phone" type="tel" required autocomplete="tel" inputmode="tel" placeholder="090-1234-5678"></div>
+        <div class="field"><label for="f-email">メールアドレス</label><input id="f-email" type="email" required autocomplete="email" inputmode="email" placeholder="hanako@example.com"></div>
+      </div>
+      <small class="sub" style="margin:-8px 0 0">電話番号とメールアドレスはどちらも必須です。ジムからの連絡にだけ使います</small>
       <div class="field"><label for="f-note">体調・けが・目的など（任意）</label><textarea id="f-note" placeholder="例：腰痛があるので無理のない内容にしてほしい"></textarea><small>体調不良やけががある場合は必ずお知らせください</small></div>
       <div class="row"><button type="button" class="btn ghost" id="formCancel">戻る</button><button type="submit" class="btn" id="formSubmit">予約を確定する</button></div>
       <p class="sub">予約の変更・キャンセルは前日23:59までマイページからできます。当日キャンセル・無断キャンセルは1回分消化となります。</p>
@@ -106,7 +110,10 @@
       <p class="sub" style="margin:0">料金は事前支払いです。お支払い方法はジムからご案内します。入金を確認したあと、ジムがチケットを有効にします。有効期限は有効になった日から数えます。</p>
       <div class="row">
         <div class="field"><label for="a-name">お名前</label><input id="a-name" required autocomplete="name"></div>
-        <div class="field"><label for="a-phone">電話番号またはメール</label><input id="a-phone" required autocomplete="tel"></div>
+        </div>
+      <div class="row">
+        <div class="field"><label for="a-phone">電話番号</label><input id="a-phone" type="tel" required autocomplete="tel" inputmode="tel" placeholder="090-1234-5678"></div>
+        <div class="field"><label for="a-email">メールアドレス</label><input id="a-email" type="email" required autocomplete="email" inputmode="email" placeholder="hanako@example.com"></div>
       </div>
       <div class="row"><button type="button" class="btn ghost" id="applyCancel">戻る</button><button type="submit" class="btn" id="applySubmit">申し込む</button></div>
     </form>
@@ -338,7 +345,26 @@ function renderForm() {
   const o = opts.find((x) => x.v === sel.pay), fee = nomFee();
   $("lines").innerHTML = `<div><span>${esc(o.label.replace("を使う", ""))}</span><span>${o.due ? yen(o.due) : "0円（チケット使用）"}</span></div>` + (fee ? `<div><span>指名料（${esc(rankOf(trainerById(sel.trainer).rank_id).label)}トレーナー）</span><span>${yen(fee)}</span></div>` : "");
   $("total").textContent = yen(o.due + fee);
-  if (me) { if (!$("f-name").value) $("f-name").value = me.name || ""; if (!$("f-phone").value) $("f-phone").value = me.contact || ""; }
+  prefill("f");
+}
+// 連絡先：電話番号とメールアドレスはどちらも必須
+const toHalf = (v) => v.replace(/[０-９＋＠．－ー−（）]/g, (ch) => ({ "＋": "+", "＠": "@", "．": ".", "－": "-", "ー": "-", "−": "-", "（": "(", "）": ")" }[ch] || String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)));
+const phoneOk = (v) => /^\+?[0-9]{10,15}$/.test(toHalf(v).replace(/[\s\-()]/g, ""));
+const emailOk = (v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(toHalf(v));
+function prefill(f) {
+  if (!me) return;
+  const old = me.contact || "", oldIsMail = old.includes("@") && !old.includes(" / ");
+  if (!$(f + "-name").value) $(f + "-name").value = me.name || "";
+  if (!$(f + "-phone").value) $(f + "-phone").value = me.phone || (old && !oldIsMail && !old.includes(" / ") ? old : "");
+  if (!$(f + "-email").value) $(f + "-email").value = me.email || (oldIsMail ? old : "");
+}
+function readContact(f) {
+  const name = $(f + "-name").value.trim(), phone = toHalf($(f + "-phone").value.trim()), email = toHalf($(f + "-email").value.trim());
+  if (!name) { toast("お名前を入力してください"); $(f + "-name").focus(); return null; }
+  if (!phone || !email) { toast("電話番号とメールアドレスをどちらも入力してください"); $(f + (!phone ? "-phone" : "-email")).focus(); return null; }
+  if (!phoneOk(phone)) { toast("電話番号を確認してください（例：090-1234-5678）"); $(f + "-phone").focus(); return null; }
+  if (!emailOk(email)) { toast("メールアドレスを確認してください（例：hanako@example.com）"); $(f + "-email").focus(); return null; }
+  return { name, phone, email };
 }
 $("pays").addEventListener("change", (e) => { if (e.target.name === "pay") { sel.pay = e.target.value; renderForm(); } });
 $("linkGo").addEventListener("click", async () => {
@@ -359,14 +385,14 @@ function renderBook() { if (!settings) return; renderPicked(); renderTrainers();
 
 $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const name = $("f-name").value.trim(), contact = $("f-phone").value.trim(), note = $("f-note").value.trim();
-  if (!name || !contact) { toast("お名前と連絡先を入力してください"); return; }
+  const ct = readContact("f"); if (!ct) return;
+  const note = $("f-note").value.trim();
   const date = sel.date, h = sel.time, pay = sel.pay;
   if (pay === "link") { toast("マイページURLを貼り付けて「読み込む」を押してください。または別のお支払い方法を選んでください。"); return; }
   const btn = $("formSubmit"); btn.disabled = true; btn.textContent = "予約しています…";
   try {
     const { data, error } = await sb.rpc("book", {
-      p_token: token, p_name: name, p_contact: contact, p_date: date, p_time: h,
+      p_token: token, p_name: ct.name, p_phone: ct.phone, p_email: ct.email, p_date: date, p_time: h,
       p_trainer: sel.trainer === "any" ? null : sel.trainer,
       p_pay: pay.startsWith("pass:") ? "pass" : pay, p_pass: pay.startsWith("pass:") ? pay.slice(5) : null, p_note: note,
     });
@@ -458,15 +484,14 @@ function renderPlans() {
   if (!sel.plan) { f.hidden = true; return; }
   const p = plans.find((x) => x.id === sel.plan); f.hidden = false;
   $("applyWhat").textContent = p.label + " " + yen(p.price) + (p.grp === "monthly" ? "/月" : "");
-  if (me) { if (!$("a-name").value) $("a-name").value = me.name || ""; if (!$("a-phone").value) $("a-phone").value = me.contact || ""; }
+  prefill("a");
 }
 $("planGroups").addEventListener("click", (e) => { const b = e.target.closest("[data-plan]"); if (!b) return; sel.plan = b.dataset.plan; renderPlans(); $("applyForm").scrollIntoView({ behavior: "smooth", block: "nearest" }); });
 $("applyCancel").addEventListener("click", () => { sel.plan = null; renderPlans(); });
 $("applyForm").addEventListener("submit", async (e) => { e.preventDefault();
-  const name = $("a-name").value.trim(), contact = $("a-phone").value.trim();
-  if (!name || !contact) { toast("お名前と連絡先を入力してください"); return; }
+  const ct = readContact("a"); if (!ct) return;
   const p = plans.find((x) => x.id === sel.plan), btn = $("applySubmit"); btn.disabled = true;
-  const { data, error } = await sb.rpc("apply_plan", { p_token: token, p_name: name, p_contact: contact, p_plan: p.id });
+  const { data, error } = await sb.rpc("apply_plan", { p_token: token, p_name: ct.name, p_phone: ct.phone, p_email: ct.email, p_plan: p.id });
   btn.disabled = false;
   if (error) { toast(errText(error)); return; }
   const isNew = !token; setToken(data.token); sel.plan = null;

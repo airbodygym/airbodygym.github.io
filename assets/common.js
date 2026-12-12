@@ -61,6 +61,9 @@ window.APP = (function () {
 
   const ERR = {
     NAME_REQUIRED: "お名前と連絡先を入力してください。",
+    CONTACT_REQUIRED: "電話番号とメールアドレスをどちらも入力してください。",
+    PHONE_INVALID: "電話番号を確認してください（例：090-1234-5678）。",
+    EMAIL_INVALID: "メールアドレスを確認してください（例：hanako@example.com）。",
     CUSTOMER_NOT_FOUND: "マイページの情報が見つかりません。マイページURLを確認してください。",
     OUT_OF_RANGE: "この日はまだ予約を受け付けていません。",
     CLOSED: "この日は休業日です。",
